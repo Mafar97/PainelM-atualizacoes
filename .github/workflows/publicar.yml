@@ -1,0 +1,36 @@
+name: Publicar versão
+# Quando chega um PainelM.zip em staging/: confere o arquivo, cria a versão (Release) e limpa staging/.
+on:
+  push:
+    branches: [main]
+    paths: ['staging/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir e criar a versão
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cd staging
+          V=$(head -n1 versao.txt | tr -d '\r')
+          TAG="v$(echo "$V" | tr ' ' '-')"
+          unzip -l PainelM.zip | grep -q 'PainelM/app/agent.py' || { echo "O zip não parece ser do PainelM"; exit 1; }
+          unzip -p PainelM.zip PainelM/app/agent.py | grep -q "^VERSAO = \"$V\"" || { echo "A versão do zip não confere com versao.txt"; exit 1; }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A versão $TAG já existe; só limpando staging/."
+          else
+            [ -f notas.md ] || echo "PainelM $V" > notas.md
+            gh release create "$TAG" PainelM.zip --title "PainelM $V" --notes-file notas.md --repo "$GITHUB_REPOSITORY"
+          fi
+          cd ..
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git rm -rq staging
+          git commit -m "Versão $V publicada"
+          git push
